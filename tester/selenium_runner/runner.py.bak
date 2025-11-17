@@ -1,0 +1,135 @@
+import os, time, traceback
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from django.conf import settings
+
+from selenium import webdriver
+from selenium.webdriver.common.by import By
+from selenium.webdriver.support.ui import WebDriverWait
+from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.common.desired_capabilities import DesiredCapabilities
+
+from webdriver_manager.chrome import ChromeDriverManager
+from webdriver_manager.firefox import GeckoDriverManager
+
+from ..models import TestResult
+
+
+def ensure_dirs():
+    os.makedirs(settings.MEDIA_ROOT / 'screenshots', exist_ok=True)
+    os.makedirs(settings.MEDIA_ROOT / 'logs', exist_ok=True)
+
+
+class SeleniumRunner:
+    def __init__(self, url, run_obj, browsers):
+        self.url = url
+        self.run = run_obj
+        self.browsers = browsers
+        ensure_dirs()
+
+    def _make_driver(self, browser):
+        if browser == 'chrome':
+            from selenium.webdriver.chrome.service import Service as ChromeService
+            from selenium.webdriver.chrome.options import Options
+
+            opts = Options()
+            opts.add_argument("--headless=new")
+            opts.add_argument("--window-size=1366,768")
+
+            caps = DesiredCapabilities.CHROME.copy()
+            caps['goog:loggingPrefs'] = {'performance': 'ALL'}
+
+            return webdriver.Chrome(
+                service=ChromeService(ChromeDriverManager().install()),
+                options=opts,
+                desired_capabilities=caps
+            )
+
+        elif browser == 'firefox':
+            from selenium.webdriver.firefox.service import Service as FFService
+            from selenium.webdriver.firefox.options import Options
+
+            opts = Options()
+            opts.headless = True
+
+            driver = webdriver.Firefox(
+                service=FFService(GeckoDriverManager().install()),
+                options=opts
+            )
+            driver.set_window_size(1366, 768)
+            return driver
+
+        else:
+            raise ValueError("Unsupported browser")
+
+    def _test_browser(self, browser):
+        result = {
+            'browser': browser,
+            'passed': False,
+            'message': '',
+            'screenshot': '',
+            'log_path': ''
+        }
+
+        driver = None
+        try:
+            driver = self._make_driver(browser)
+
+            driver.get(self.url)
+
+            WebDriverWait(driver, 15).until(
+                EC.presence_of_element_located((By.TAG_NAME, "body"))
+            )
+
+            title = driver.title or ""
+            result['passed'] = bool(title.strip())
+            result['message'] = f"Title: {title}"
+
+            screenshot_name = f"screenshots/{int(time.time())}_{browser}.png"
+            driver.save_screenshot(os.path.join(settings.MEDIA_ROOT, screenshot_name))
+            result['screenshot'] = screenshot_name
+
+            # Chrome performance logs
+            if browser == 'chrome':
+                try:
+                    logs = driver.get_log('performance')
+                    log_file = f"logs/{int(time.time())}_{browser}.log"
+
+                    with open(os.path.join(settings.MEDIA_ROOT, log_file), 'w', encoding='utf-8') as f:
+                        for item in logs:
+                            f.write(str(item) + "\n")
+
+                    result['log_path'] = settings.MEDIA_URL + log_file
+
+                except Exception as e:
+                    result['message'] += f"\nLog capture failed: {e}"
+
+        except Exception as e:
+            result['message'] = f"Error: {e}\n{traceback.format_exc()}"
+
+        finally:
+            if driver:
+                driver.quit()
+
+        return result
+
+    def run_all(self):
+        results = []
+
+        with ThreadPoolExecutor(max_workers=len(self.browsers)) as executor:
+            futures = [executor.submit(self._test_browser, browser) for browser in self.browsers]
+
+            for future in as_completed(futures):
+                results.append(future.result())
+
+        for r in results:
+            obj = TestResult.objects.create(
+                run=self.run,
+                browser=r['browser'],
+                passed=r['passed'],
+                message=r['message']
+            )
+            if r['screenshot']:
+                obj.screenshot.name = r['screenshot']
+            if r['log_path']:
+                obj.log_path = r['log_path']
+            obj.save()

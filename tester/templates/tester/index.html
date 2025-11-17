@@ -1,0 +1,30 @@
+{% extends 'tester/base.html' %}
+{% block content %}
+<div class="row">
+  <div class="col-md-6">
+    <h3>New Test Run</h3>
+    <form method="post">
+      {% csrf_token %}
+      {{ form.as_p }}
+      <button class="btn btn-primary" type="submit">Start Tests</button>
+    </form>
+  </div>
+
+  <div class="col-md-6">
+    <h3>Recent Runs</h3>
+    <ul class="list-group">
+      {% for run in recent_runs %}
+      <li class="list-group-item d-flex justify-content-between align-items-center">
+        <div>
+          <a href="{% url 'tester:view_run' run.id %}">{{ run.url }}</a>
+          <div class="small text-muted">Browsers: {{ run.browsers }} — Status: {{ run.status }}</div>
+        </div>
+        <div>{{ run.created_at|date:"Y-m-d H:i" }}</div>
+      </li>
+      {% empty %}
+      <li class="list-group-item">No runs yet</li>
+      {% endfor %}
+    </ul>
+  </div>
+</div>
+{% endblock %}

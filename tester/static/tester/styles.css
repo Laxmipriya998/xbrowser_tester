@@ -1,0 +1,8 @@
+body {
+  padding-bottom: 60px;
+}
+.card img {
+  border: 1px solid #c6f811;
+  max-height: 400px;
+  object-fit: contain;
+}

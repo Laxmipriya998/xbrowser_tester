@@ -1,0 +1,35 @@
+{% extends 'tester/base.html' %}
+{% block content %}
+<h3>Results for {{ run.url }}</h3>
+<p>Run ID: {{ run.id }} — Status: {{ run.status }} — Created: {{ run.created_at }}</p>
+
+<div class="row">
+  {% for r in results %}
+  <div class="col-md-6">
+    <div class="card mb-3">
+      <div class="card-header">
+        {{ r.browser|capfirst }} — {% if r.passed %}<span class="badge bg-success">PASS</span>{% else %}<span class="badge bg-danger">FAIL</span>{% endif %}
+      </div>
+      <div class="card-body">
+        <p><strong>Message:</strong></p>
+        <pre style="white-space:pre-wrap">{{ r.message }}</pre>
+
+        {% if r.screenshot %}
+        <p><strong>Screenshot:</strong></p>
+        <img src="{{ r.screenshot.url }}" class="img-fluid" alt="screenshot">
+        {% endif %}
+
+        {% if r.log_path %}
+        <p><strong>Log:</strong> <a href="{{ r.log_path }}" target="_blank">Open log</a></p>
+        {% endif %}
+      </div>
+      <div class="card-footer text-muted">
+        {{ r.created_at }}
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+<a href="{% url 'tester:index' %}" class="btn btn-secondary">Back</a>
+{% endblock %}
